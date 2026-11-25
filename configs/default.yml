@@ -26,7 +26,7 @@ test_data_ids:
   - d76bb0eb-bc08-4b35-8c1f-37369452083d
   - f40f71de-5cc2-4719-8a5a-abcf950cbd71
 preprocess:
-  block_size: 5.0 # TODO: add value for block size in seconds
+  block_size: 10.0 # TODO: add value for block size in seconds
   stride_size: 2.5 # TODO: add value for stride size in seconds
 label2id:
   no maneuver: 0

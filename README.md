@@ -129,3 +129,66 @@ The typical workflow for training and testing the maneuver detection model invol
    ```
 
 
+## Experiment Log
+
+| Experiment | Block size | Stride | Features | Maneuver Recall | Recall excl. no maneuver | Precision | Accuracy |
+|---|---:|---:|---|---:|---:|---:|---:|
+| Baseline | 5.0 s | 2.5 s | mean, std, slope | 0.457 | 0.628 | 0.701 | 0.692 |
+| Window tuning | 7.5 s | 2.5 s | mean, std, slope | 0.457 | 0.647 | 0.720 | 0.702 |
+| Window tuning | 10.0 s | 2.5 s | mean, std, slope | 0.454 | 0.667 | 0.750 | 0.724 |
+| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.470 | 0.692 | 0.770 | 0.735 |
+
+Current best configuration:
+- block size: 10.0 s
+- stride: 2.5 s
+- features: mean, std, slope, min, max, median, range
+- CV Maneuver Recall excl. no maneuver: 0.692
+
+## Experiment Log
+
+| Experiment | Block size | Stride | Features | Maneuver Recall | Recall excl. no maneuver | Precision | Accuracy |
+|---|---:|---:|---|---:|---:|---:|---:|
+| Baseline | 5.0 s | 2.5 s | mean, std, slope | 0.457 | 0.628 | 0.701 | 0.692 |
+| Window tuning | 7.5 s | 2.5 s | mean, std, slope | 0.457 | 0.647 | 0.720 | 0.702 |
+| Window tuning | 10.0 s | 2.5 s | mean, std, slope | 0.454 | 0.667 | 0.750 | 0.724 |
+| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | **0.470** | **0.692** | **0.770** | **0.735** |
+| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range, skew, kurtosis | 0.470 | 0.667 | 0.757 | 0.729 |
+
+Current best configuration:
+- block size: 10.0 s
+- stride size: 2.5 s
+- features: mean, std, slope, min, max, median, range
+- CV Maneuver Recall excl. no maneuver: 0.692
+
+Skewness and kurtosis were tested but discarded because they reduced cross-validation performance.
+
+| Random Forest | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.626 | 0.718 | 0.845 | 0.842 |
+
+Current best model:
+- Random Forest
+- block size: 10.0 s
+- stride size: 2.5 s
+- features: mean, std, slope, min, max, median, range
+- CV Maneuver Recall excl. no maneuver: 0.718
+- CV Precision: 0.845
+- CV Accuracy: 0.842
+
+Current best model:
+- Random Forest with 400 trees
+- max_depth = 15
+- min_samples_leaf = 2
+- class_weight = balanced
+- block size = 10.0 s
+- stride size = 2.5 s
+- features = mean, std, slope, min, max, median, range
+- CV Maneuver Recall excl. no maneuver = 0.776
+
+Current best model:
+- Random Forest with 400 trees
+- max_depth = 15
+- min_samples_leaf = 2
+- class_weight = balanced
+- block size = 10.0 s
+- stride size = 2.5 s
+- features = mean, std, slope, min, max, median, range
+- CV Maneuver Recall excl. no maneuver = 0.776

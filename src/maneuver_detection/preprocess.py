@@ -6,6 +6,7 @@ import argparse
 from tqdm import tqdm
 
 from maneuver_detection.config import Config
+from scipy.stats import skew, kurtosis
 
 HEIGHT_COLUMN = "Aerofly_Out_Aircraft_Height"
 HEADING_COLUMN = "Aerofly_Out_Aircraft_TrueHeading"
@@ -430,6 +431,12 @@ def _window_features(block: pd.DataFrame) -> dict[str, float]:
             features[f"{column}_Mean"] = float(values.mean())
             features[f"{column}_Std"] = float(values.std())
             features[f"{column}_Slope"] = float(slope)
+
+            features[f"{column}_Min"] = float(values.min())
+            features[f"{column}_Max"] = float(values.max())
+            features[f"{column}_Median"] = float(np.median(values))
+            features[f"{column}_Range"] = float(values.max() - values.min())
+
 
     return features
 

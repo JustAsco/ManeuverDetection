@@ -27,6 +27,8 @@ from maneuver_detection.helpers import (
     save_open_figures,
 )
 
+from sklearn.ensemble import RandomForestClassifier
+
 N_FOLDS = 5
 RANDOM_STATE = 42
 # Metric used to pick the best model variant (attribute of EvaluationMetrics)
@@ -44,6 +46,15 @@ config = get_default_config()
 candidates: dict[str, BaseEstimator] = {
     "LDA (svd)": LinearDiscriminantAnalysis(solver="svd"),
     "LDA (lsqr, auto shrinkage)": LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto"),
+
+    "Random Forest": RandomForestClassifier(
+        n_estimators=400,
+        max_depth=15,
+        min_samples_leaf=2,
+        class_weight="balanced",
+        random_state=42,
+        n_jobs=-1
+    ),
 }
 
 df_train = pd.read_parquet(config.train_data_path)
