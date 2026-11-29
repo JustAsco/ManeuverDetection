@@ -3,10 +3,6 @@
 This repository contains code for detecting maneuvers from Loft Dynamics Helicopter Simulator flight data.
 The package is named `maneuver_detection`.
 
-> [!important]
-> This project contains some `TODO`s for you to complete as part of your implementation.
-> Make sure to address these or the project will not work as expected.
-
 
 ## Installation
 
@@ -113,7 +109,7 @@ The typical workflow for training and testing the maneuver detection model invol
    (this takes a while, so only run it when your preprocessing has changed)
 
    ```bash
-   python -m maneuver_detection.preprocess
+   python -m maneuver_detection.preprocess --include-test
    ```
 
 2. **Model Training**: Run `train.py` to train the model using the preprocessed data.
@@ -131,64 +127,75 @@ The typical workflow for training and testing the maneuver detection model invol
 
 ## Experiment Log
 
-| Experiment | Block size | Stride | Features | Maneuver Recall | Recall excl. no maneuver | Precision | Accuracy |
-|---|---:|---:|---|---:|---:|---:|---:|
-| Baseline | 5.0 s | 2.5 s | mean, std, slope | 0.457 | 0.628 | 0.701 | 0.692 |
-| Window tuning | 7.5 s | 2.5 s | mean, std, slope | 0.457 | 0.647 | 0.720 | 0.702 |
-| Window tuning | 10.0 s | 2.5 s | mean, std, slope | 0.454 | 0.667 | 0.750 | 0.724 |
-| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.470 | 0.692 | 0.770 | 0.735 |
+All model and preprocessing choices were selected based on cross-validation on the training flights only. The reserved test flights were not used for training, validation, or model selection.
 
-Current best configuration:
-- block size: 10.0 s
-- stride: 2.5 s
-- features: mean, std, slope, min, max, median, range
-- CV Maneuver Recall excl. no maneuver: 0.692
-
-## Experiment Log
-
-| Experiment | Block size | Stride | Features | Maneuver Recall | Recall excl. no maneuver | Precision | Accuracy |
-|---|---:|---:|---|---:|---:|---:|---:|
-| Baseline | 5.0 s | 2.5 s | mean, std, slope | 0.457 | 0.628 | 0.701 | 0.692 |
-| Window tuning | 7.5 s | 2.5 s | mean, std, slope | 0.457 | 0.647 | 0.720 | 0.702 |
-| Window tuning | 10.0 s | 2.5 s | mean, std, slope | 0.454 | 0.667 | 0.750 | 0.724 |
-| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | **0.470** | **0.692** | **0.770** | **0.735** |
-| Feature engineering | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range, skew, kurtosis | 0.470 | 0.667 | 0.757 | 0.729 |
-
-Current best configuration:
-- block size: 10.0 s
-- stride size: 2.5 s
-- features: mean, std, slope, min, max, median, range
-- CV Maneuver Recall excl. no maneuver: 0.692
+| Experiment | Model | Block size | Stride | Features | Maneuver Recall | Recall excl. no maneuver | Precision | Accuracy |
+|---|---|---:|---:|---|---:|---:|---:|---:|
+| Baseline | LDA | 5.0 s | 2.5 s | mean, std, slope | 0.457 | 0.628 | 0.701 | 0.692 |
+| Window tuning | LDA | 7.5 s | 2.5 s | mean, std, slope | 0.457 | 0.647 | 0.720 | 0.702 |
+| Window tuning | LDA | 10.0 s | 2.5 s | mean, std, slope | 0.454 | 0.667 | 0.750 | 0.724 |
+| Feature engineering | LDA | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.470 | 0.692 | 0.770 | 0.735 |
+| Feature engineering | LDA | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range, skew, kurtosis | 0.470 | 0.667 | 0.757 | 0.729 |
+| Nonlinear model | Random Forest | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.626 | 0.718 | 0.845 | 0.842 |
+| Final tuned model | Random Forest | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.620 | **0.776** | **0.846** | 0.835 |
 
 Skewness and kurtosis were tested but discarded because they reduced cross-validation performance.
 
-| Random Forest | 10.0 s | 2.5 s | mean, std, slope, min, max, median, range | 0.626 | 0.718 | 0.845 | 0.842 |
+## Final Model
 
-Current best model:
-- Random Forest
-- block size: 10.0 s
-- stride size: 2.5 s
-- features: mean, std, slope, min, max, median, range
-- CV Maneuver Recall excl. no maneuver: 0.718
-- CV Precision: 0.845
-- CV Accuracy: 0.842
+The final model is a nonlinear Random Forest classifier using the following configuration:
 
-Current best model:
-- Random Forest with 400 trees
-- max_depth = 15
-- min_samples_leaf = 2
-- class_weight = balanced
-- block size = 10.0 s
-- stride size = 2.5 s
-- features = mean, std, slope, min, max, median, range
-- CV Maneuver Recall excl. no maneuver = 0.776
+- `n_estimators = 400`
+- `max_depth = 15`
+- `min_samples_leaf = 2`
+- `class_weight = "balanced"`
+- `random_state = 42`
+- block size: `10.0 s`
+- stride size: `2.5 s`
+- features: mean, standard deviation, slope, minimum, maximum, median and range
 
-Current best model:
-- Random Forest with 400 trees
-- max_depth = 15
-- min_samples_leaf = 2
-- class_weight = balanced
-- block size = 10.0 s
-- stride size = 2.5 s
-- features = mean, std, slope, min, max, median, range
-- CV Maneuver Recall excl. no maneuver = 0.776
+The final model was selected based on grouped cross-validation using complete flights as groups.
+
+### Cross-validation performance
+
+- Maneuver Recall: **0.620**
+- Maneuver Recall excluding `no maneuver`: **0.776**
+- Precision: **0.846**
+- Accuracy: **0.835**
+
+## Final Test Results
+
+After model selection was complete, the final model was evaluated once on the six reserved test flights.
+
+- Maneuver Recall: **0.662**
+- Maneuver Recall excluding `no maneuver`: **0.923**
+- Precision: **0.861**
+- Accuracy: **0.841**
+
+### Per-maneuver Recall
+
+| Maneuver | Recall |
+|---|---:|
+| no maneuver | 0.405 |
+| hover | 1.000 |
+| climb | 0.667 |
+| descent | 1.000 |
+| straight and level | 0.917 |
+| right turn | 0.909 |
+| left turn | 1.000 |
+| autorotation | 1.000 |
+
+The main limitation of the final model is the detection of `no maneuver` periods. In contrast, the actual flight maneuvers are detected reliably, with a test Maneuver Recall excluding `no maneuver` of 0.923.
+
+## Reproducibility
+
+The project environment is defined in `pyproject.toml` and `uv.lock`.
+
+To reproduce the final results:
+
+```bash
+uv sync
+uv run python -m maneuver_detection.preprocess --include-test
+uv run python -m maneuver_detection.train
+uv run python -m maneuver_detection.test
+```
