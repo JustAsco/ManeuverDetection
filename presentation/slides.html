@@ -1,0 +1,606 @@
+<!doctype html>
+<!--
+  Maneuver Detection – presentation slides (1280 × 720 px per slide).
+
+  View:   open this file in a browser.
+  PDF:    ./presentation/export_pdf.sh   (headless Chrome, writes presentation/slides.pdf)
+  Every number on the slides is in presentation/slide_numbers.md,
+  produced by:  uv run python presentation/analysis.py
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maneuver Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #15202b;
+    --ink-2: #4a5764;
+    --ink-3: #66727d;
+    --line: #e3e7eb;
+    --axis: #c2c7cc;
+    --tint: #f2f4f6;
+    --paper: #ffffff;
+
+    --rf: #00909f;          /* Random Forest (validated against --warn) */
+    --rf-ink: #00707c;      /* teal for small accent text */
+    --rf-soft: #e1f2f4;
+    --lda: #9aa5b1;         /* LDA baseline, de-emphasised */
+    --warn: #e4602a;        /* "no maneuver" / attention */
+    --warn-soft: #fcebe3;
+
+    --night: #0e1821;
+    --night-line: #2a3a48;
+    --night-ink-2: #a9b6c2;
+    --rf-night: #3cc3cf;
+
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+    --zoom: 1;
+  }
+
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: #dfe3e7; font-family: var(--sans); color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .deck { display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px 16px; }
+  .slide {
+    position: relative; width: 1280px; height: 720px; overflow: hidden; flex: none;
+    background: var(--paper); color: var(--ink);
+    break-after: page; page-break-after: always;
+    zoom: var(--zoom);
+  }
+  @media screen { .slide { box-shadow: 0 2px 14px rgba(14, 24, 33, .14); border-radius: 6px; } }
+  @media print {
+    body { background: none; }
+    .deck { display: block; padding: 0; }
+    .slide { zoom: 1; border-radius: 0; box-shadow: none; }
+  }
+
+  /* ---------- slide frame ---------- */
+  .kicker { position: absolute; left: 72px; top: 50px; margin: 0; font: 500 14px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--rf-ink); }
+  .title { position: absolute; left: 72px; top: 74px; width: 1136px; margin: 0; font: 600 40px/1.15 var(--sans); letter-spacing: -.015em; }
+  .content { position: absolute; left: 72px; right: 72px; top: 158px; bottom: 70px; }
+  .footer { position: absolute; left: 72px; right: 72px; bottom: 28px; display: flex; justify-content: space-between; font: 400 13px/1 var(--mono); color: var(--ink-3); }
+  .dark { background: var(--night); color: #fff; }
+  .dark .kicker { color: var(--rf-night); }
+  .dark .footer { color: var(--night-ink-2); }
+
+  p { margin: 0; }
+  .muted { color: var(--ink-2); }
+  .caption { font-size: 15px; line-height: 1.45; color: var(--ink-3); }
+  .num { font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 32px; }
+  .col { display: flex; flex-direction: column; }
+  .card { background: var(--tint); border-radius: 12px; padding: 22px 24px; }
+  .card h3 { margin: 0 0 8px; font: 600 20px/1.25 var(--sans); }
+  .card p { font-size: 16px; line-height: 1.45; color: var(--ink-2); }
+  .card .evidence { margin-top: auto; padding-top: 16px; font-size: 16.5px; line-height: 1.4; color: var(--ink); }
+  .card.reason p { font-size: 17px; }
+  .tag { display: block; font: 500 13px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
+  .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 8px; }
+
+  /* ---------- horizontal bar charts ---------- */
+  .hchart { display: grid; grid-template-columns: var(--labw, 260px) 1fr; }
+  .hrow { display: contents; }
+  .hlab { height: var(--rowh, 54px); display: flex; flex-direction: column; justify-content: center; padding-right: 18px; font: 500 17px/1.2 var(--sans); }
+  .hlab small { font: 400 14px/1.3 var(--sans); color: var(--ink-3); margin-top: 2px; }
+  .hplot {
+    position: relative; height: var(--rowh, 54px); margin-right: 64px;
+    border-left: 1px solid var(--axis);
+    background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+    background-size: calc(100% / var(--nt, 4)) 100%;
+    background-position: -1px 0;
+  }
+  .hplot::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .hbar { position: absolute; left: 0; top: 50%; height: 22px; margin-top: -11px; width: calc(var(--v) / var(--max) * 100%); border-radius: 0 4px 4px 0; background: var(--lda); }
+  .hval { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); left: calc(var(--v) / var(--max) * 100% + 6px); padding: 1px 4px; background: var(--paper); font: 600 17px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbar.top, .hval.top { top: calc(50% - 10px); }
+  .hbar.bot, .hval.bot { top: calc(50% + 10px); }
+  .hbar.top, .hbar.bot { height: 18px; margin-top: -9px; }
+  .hval.top, .hval.bot { font-size: 15px; }
+  .hbar.rf { background: var(--rf); }
+  .hbar.warn { background: var(--warn); }
+  .hval.light { font-weight: 500; color: var(--ink-2); }
+  .haxis { grid-column: 2; position: relative; height: 26px; margin-right: 64px; }
+  .haxis span { position: absolute; top: 8px; left: calc(var(--t) / var(--max) * 100%); transform: translateX(-50%); font: 400 13px/1 var(--mono); color: var(--ink-3); }
+  .legend { display: flex; gap: 24px; align-items: center; font: 500 15px/1 var(--sans); color: var(--ink-2); margin-bottom: 12px; }
+
+  /* ---------- title slide ---------- */
+  .s-title .kicker { top: 72px; }
+  .s-title h1 { position: absolute; left: 72px; top: 112px; width: 1000px; margin: 0; font: 600 64px/1.06 var(--sans); letter-spacing: -.02em; }
+  .s-title .sub { position: absolute; left: 72px; top: 272px; font: 400 24px/1.4 var(--sans); color: var(--night-ink-2); width: 880px; }
+  .s-title .profile { position: absolute; left: 0; right: 0; bottom: 0; height: 250px; }
+  .s-title .team { position: absolute; left: 72px; top: 384px; font: 500 18px/1.4 var(--sans); color: #fff; }
+
+  /* ---------- pipeline ---------- */
+  .pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px; }
+  .step { position: relative; background: var(--tint); border-radius: 12px; padding: 20px 20px 22px; }
+  .step + .step::before { content: ""; position: absolute; left: -30px; top: 37px; border: 9px solid transparent; border-left: 12px solid var(--axis); }
+  .step .n { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rf); color: #fff; font: 600 16px/1 var(--mono); margin-bottom: 14px; }
+  .step h3 { margin: 0 0 6px; font: 600 19px/1.25 var(--sans); }
+  .step p { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+  .decisions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .decision { border-top: 1px solid var(--line); padding-top: 14px; }
+  .decision h4 { margin: 0 0 6px; font: 600 16px/1.3 var(--sans); }
+  .decision p { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+
+  /* ---------- stats ---------- */
+  .stat > b { display: block; font: 600 44px/1 var(--sans); letter-spacing: -.02em; }
+  .stat > span { display: block; margin-top: 8px; font: 400 15px/1.4 var(--sans); color: var(--ink-2); }
+  .hero-num { font: 600 112px/0.9 var(--sans); letter-spacing: -.03em; }
+  .delta { display: flex; align-items: baseline; gap: 10px; }
+  .delta .from { font: 500 26px/1 var(--sans); color: var(--ink-3); }
+  .delta .arrow { font: 400 22px/1 var(--sans); color: var(--ink-3); }
+  .delta .to { font: 600 40px/1 var(--sans); letter-spacing: -.02em; }
+
+  /* ---------- figure with overlays ---------- */
+  .figure { position: relative; }
+  .figure img { display: block; width: 100%; height: auto; }
+  .mark { position: absolute; border: 2.5px solid var(--warn); border-radius: 6px; }
+
+  /* ---------- data split diagram ---------- */
+  .folds { display: grid; grid-template-columns: 52px repeat(13, 26px) 22px repeat(6, 26px); grid-template-rows: repeat(5, 16px); gap: 4px 3px; align-items: center; }
+  .folds .fl { font: 400 12px/1 var(--mono); color: var(--ink-3); }
+  .folds i, .sw { display: block; height: 16px; border-radius: 3px; background: var(--lda); }
+  .folds i.v, .sw.v { background: var(--paper); box-shadow: inset 0 0 0 2px var(--ink-2); }
+  .folds i.t, .sw.t { background: var(--ink); }
+  .folds i.t { grid-row: 1 / 6; height: 100%; }
+  .sl { display: flex; gap: 12px; align-items: flex-start; }
+  .sl p { font-size: 16px; line-height: 1.4; color: var(--ink-2); }
+  .sl p b { color: var(--ink); }
+  .sw { flex: none; width: 16px; margin-top: 3px; }
+
+  /* ---------- tables ---------- */
+  table.results { border-collapse: collapse; width: 100%; font-size: 18px; }
+  table.results th { text-align: left; font: 500 13px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--night-ink-2); padding: 0 0 12px; }
+  table.results th.r, table.results td.r { text-align: right; }
+  table.results td { padding: 14px 0; border-top: 1px solid var(--night-line); font-variant-numeric: tabular-nums; color: var(--night-ink-2); }
+  table.results tr.best td { font-weight: 600; color: #fff; }
+
+  table.evid { border-collapse: collapse; width: 100%; }
+  table.evid th { font: 500 12.5px/1.3 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); text-align: right; padding: 0 0 8px 12px; vertical-align: bottom; }
+  table.evid th:first-child { text-align: left; padding-left: 0; }
+  table.evid td { padding: 8px 0 8px 12px; border-top: 1px solid var(--line); text-align: right; font: 400 17px/1.25 var(--sans); font-variant-numeric: tabular-nums; }
+  table.evid td:first-child { text-align: left; padding-left: 0; font-weight: 500; }
+  table.evid td small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+  table.evid td.hl { font-weight: 600; }
+
+  table.cm { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+  table.cm th { font: 500 13px/1.2 var(--sans); color: var(--ink-2); padding: 4px 6px; }
+  table.cm th.rowh { text-align: right; white-space: nowrap; }
+  table.cm thead th { vertical-align: bottom; text-align: center; }
+  table.cm td { text-align: center; border-radius: 4px; font-weight: 500; }
+</style>
+</head>
+<body>
+<main class="deck">
+
+<!-- ======================= 1 · Title ======================= -->
+<section class="slide dark s-title">
+  <p class="kicker">Statistical Machine Learning · Project with Loft Dynamics</p>
+  <h1>Detecting helicopter maneuvers with machine learning</h1>
+  <p class="sub">Teaching a model to recognise hovers, climbs, turns and autorotations in simulator flights, instead of writing the rules by hand</p>
+  <p class="team">Andri · Pascal · Mawule</p>
+  <svg class="profile" viewBox="0 0 1280 250" preserveAspectRatio="none" aria-hidden="true">
+    <g fill="#ffffff" fill-opacity="0.05">
+      <rect x="150" y="20" width="110" height="230"/>
+      <rect x="300" y="20" width="130" height="230"/>
+      <rect x="560" y="20" width="90" height="230"/>
+      <rect x="680" y="20" width="110" height="230"/>
+      <rect x="930" y="20" width="120" height="230"/>
+      <rect x="1080" y="20" width="130" height="230"/>
+    </g>
+    <g font-family="IBM Plex Mono, monospace" font-size="12" letter-spacing="1.2" fill="#a9b6c2" fill-opacity="0.8">
+      <text x="158" y="40">HOVER</text>
+      <text x="308" y="40">CLIMB</text>
+      <text x="568" y="40">LEFT TURN</text>
+      <text x="688" y="40">RIGHT TURN</text>
+      <text x="938" y="40">DESCENT</text>
+      <text x="1088" y="40">HOVER</text>
+    </g>
+    <path d="M0 236 L140 236 C150 236 152 228 165 228 L262 228 C280 228 285 222 300 200 C330 150 380 100 430 82 C450 76 470 78 490 74 C510 70 520 86 540 92 C560 98 575 110 600 104 C625 98 640 120 660 124 C680 128 700 116 730 120 C760 124 780 140 800 132 C830 120 860 80 890 76 C910 74 925 78 940 90 C980 130 1010 190 1050 222 C1062 230 1070 229 1080 229 L1200 226 C1215 226 1220 236 1235 236 L1280 236"
+          fill="none" stroke="#3cc3cf" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  </svg>
+</section>
+
+<!-- ======================= 2 · Task & data ======================= -->
+<section class="slide">
+  <p class="kicker">01 · Task &amp; data</p>
+  <h2 class="title">19 simulator flights, 8 classes to recognise</h2>
+  <div class="content col" style="gap:24px">
+    <div class="row" style="gap:40px">
+      <div class="col" style="width:600px">
+        <div class="figure"><img src="assets/flight_height.png" alt="Height of one training flight over 17 minutes with instructor-labelled maneuvers shaded"></div>
+        <p class="caption" style="margin-top:6px">One training flight with the instructor's labels (shaded). Unlabelled time = <b>no&nbsp;maneuver</b>.</p>
+      </div>
+      <div class="col" style="flex:1; gap:30px; padding-top:4px">
+        <div class="stat"><b class="num">7 + 1</b><span>labelled maneuvers (hover, climb, descent, straight&nbsp;&amp;&nbsp;level, left/right turn, autorotation) + <b>no&nbsp;maneuver</b></span></div>
+        <div class="stat"><b class="num">≥ 80 %</b><span>of a maneuver's duration must be classified correctly for it to count as detected (Maneuver-Recall)</span></div>
+      </div>
+    </div>
+    <div>
+      <p class="tag">Three-way split, always by whole flights</p>
+      <div class="row" style="gap:40px; align-items:center">
+        <div class="folds" id="folds" aria-label="13 training flights split into 5 folds of 10–11 training and 2–3 validation flights; 6 separate test flights"></div>
+        <div class="col" style="flex:1; gap:12px">
+          <div class="sl"><i class="sw"></i><p><b>Training</b> · 10–11 flights per fold: fit the model</p></div>
+          <div class="sl"><i class="sw v"></i><p><b>Validation</b> · the other 2–3, rotated over 5 folds: compare models, windows, features, settings</p></div>
+          <div class="sl"><i class="sw t"></i><p><b>Test</b> · 6 reserved flights: final Maneuver-Recall, evaluated once</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>2</span></div>
+</section>
+
+<!-- ======================= 3 · Preprocessing ======================= -->
+<section class="slide">
+  <p class="kicker">02 · Preprocessing</p>
+  <h2 class="title">From raw logs to 68 features per window</h2>
+  <div class="content col" style="gap:34px">
+    <div class="pipe">
+      <div class="step"><span class="n">1</span><h3>Select 9 signals</h3><p>Height, vertical &amp; ground speed, bank, pitch, angular velocity (3 axes), heading, rotor speed, engine torque</p></div>
+      <div class="step"><span class="n">2</span><h3>Forward-fill gaps</h3><p>NaN means “unchanged since the last value”, so gaps are filled per flight</p></div>
+      <div class="step"><span class="n">3</span><h3>10 s windows</h3><p>Slide by 2.5 s (75 % overlap): 8,997 training and 4,431 test windows</p></div>
+      <div class="step"><span class="n">4</span><h3>Summarise &amp; label</h3><p>Mean, std, slope, min, max, median, range. Label = class covering most of the window's time</p></div>
+    </div>
+    <div>
+      <p class="tag">Decisions that mattered</p>
+      <div class="decisions">
+        <div class="decision"><h4>Height → log height + on-ground share</h4><p>Raw altitude (median 5–500 m per flight) identified the flight, not the maneuver</p></div>
+        <div class="decision"><h4>Heading → turn rate only</h4><p>Unwrapped first, so 360° → 0° is not a jump; absolute direction is irrelevant</p></div>
+        <div class="decision"><h4>Engine torque as collective proxy</h4><p>No collective lever position in the logs; torque drops to ≈ 0 in autorotation</p></div>
+        <div class="decision"><h4>Validate on whole flights</h4><p>Overlapping windows are near-duplicates, so folds split by flight (StratifiedGroupKFold, k = 5)</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>3</span></div>
+</section>
+
+<!-- ======================= 4 · LDA baseline ======================= -->
+<section class="slide">
+  <p class="kicker">03 · Baseline</p>
+  <h2 class="title">LDA baseline: stuck at ≈ 0.46 Maneuver-Recall</h2>
+  <div class="content row" style="gap:48px">
+    <div class="col" style="width:720px">
+      <p class="tag">Maneuver-Recall on the validation folds</p>
+      <div class="hchart" style="--max:.8; --nt:4; --labw:250px; --rowh:58px">
+        <div class="hrow"><div class="hlab">5 s window<small>mean, std, slope</small></div><div class="hplot"><div class="hbar" style="--v:.457" title="0.457"></div><span class="hval" style="--v:.457">0.457</span></div></div>
+        <div class="hrow"><div class="hlab">7.5 s window<small>mean, std, slope</small></div><div class="hplot"><div class="hbar" style="--v:.457" title="0.457"></div><span class="hval" style="--v:.457">0.457</span></div></div>
+        <div class="hrow"><div class="hlab">10 s window<small>mean, std, slope</small></div><div class="hplot"><div class="hbar" style="--v:.454" title="0.454"></div><span class="hval" style="--v:.454">0.454</span></div></div>
+        <div class="hrow"><div class="hlab">10 s window<small>+ min, max, median, range</small></div><div class="hplot"><div class="hbar" style="--v:.470" title="0.470"></div><span class="hval" style="--v:.470">0.470</span></div></div>
+        <div class="hrow"><div class="hlab">10 s window<small>+ skewness, kurtosis</small></div><div class="hplot"><div class="hbar" style="--v:.470" title="0.470"></div><span class="hval" style="--v:.470">0.470</span></div></div>
+        <div class="haxis"><span style="--t:0">0</span><span style="--t:.2">0.2</span><span style="--t:.4">0.4</span><span style="--t:.6">0.6</span><span style="--t:.8">0.8</span></div>
+      </div>
+    </div>
+    <div class="col" style="flex:1; gap:22px; padding-top:30px">
+      <div><p class="tag">Window size 5 → 10 s</p><p style="font-size:18px; line-height:1.45">No change in Maneuver-Recall</p></div>
+      <div><p class="tag">More statistics</p><p style="font-size:18px; line-height:1.45">+0.013. Window accuracy rose 0.69 → 0.74, yet whole maneuvers were still missed</p></div>
+      <div><p class="tag">Skewness &amp; kurtosis</p><p style="font-size:18px; line-height:1.45">Recall on real maneuvers dropped (0.692 → 0.667), so we removed them</p></div>
+      <div class="card" style="background:var(--rf-soft); padding:18px 22px"><p style="font-size:18px; line-height:1.4; color:var(--ink)"><b>Better features didn't help.<br>The model was the bottleneck.</b></p></div>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>4</span></div>
+</section>
+
+<!-- ======================= 5 · Why LDA struggled ======================= -->
+<section class="slide">
+  <p class="kicker">04 · Why LDA struggled</p>
+  <h2 class="title">LDA's assumptions don't fit flight data</h2>
+  <div class="content row" style="gap:28px">
+    <div class="card col reason" style="flex:1">
+      <svg width="100%" height="118" viewBox="0 0 300 118" aria-hidden="true">
+        <ellipse cx="150" cy="59" rx="128" ry="50" fill="none" stroke="#9aa5b1" stroke-width="2"/>
+        <g fill="#e4602a">
+          <circle cx="62" cy="44" r="5"/><circle cx="74" cy="56" r="5"/><circle cx="58" cy="64" r="5"/><circle cx="80" cy="40" r="5"/>
+          <circle cx="210" cy="30" r="5"/><circle cx="224" cy="42" r="5"/><circle cx="204" cy="46" r="5"/>
+          <circle cx="196" cy="86" r="5"/><circle cx="212" cy="94" r="5"/><circle cx="226" cy="82" r="5"/>
+        </g>
+        <circle cx="146" cy="62" r="4" fill="#15202b"/>
+        <text x="122" y="84" font-family="IBM Plex Sans" font-size="13" fill="#4a5764">one mean</text>
+      </svg>
+      <h3 style="margin-top:14px">One Gaussian per class</h3>
+      <p>“No maneuver” is a mix: time on the ground (21 % of its windows), unlabelled hovering, transitions and unlabelled climbs. One mean can't describe several clusters.</p>
+      <p class="evidence"><b>→ LDA found only 39 of 157 “no&nbsp;maneuver” periods</b> (Random Forest: 73)</p>
+    </div>
+    <div class="card col reason" style="flex:1">
+      <svg width="100%" height="118" viewBox="0 0 300 118" aria-hidden="true">
+        <ellipse cx="80" cy="59" rx="12" ry="10" fill="none" stroke="#00909f" stroke-width="2"/>
+        <ellipse cx="200" cy="59" rx="84" ry="44" fill="none" stroke="#9aa5b1" stroke-width="2" transform="rotate(-18 200 59)"/>
+        <text x="56" y="92" font-family="IBM Plex Sans" font-size="13" fill="#4a5764">hover</text>
+        <text x="172" y="63" font-family="IBM Plex Sans" font-size="13" fill="#4a5764">autorotation</text>
+      </svg>
+      <h3 style="margin-top:14px">One shared covariance</h3>
+      <p>LDA assumes every class has the same spread. Vertical speed varies 0.06&nbsp;m/s within hover but 4&nbsp;m/s within autorotation, and the pooled estimate is dominated by “no&nbsp;maneuver” (54 % of windows).</p>
+      <p class="evidence"><b>→ 68 autorotation windows called “descent”</b> despite torque ≈ 0.03 vs. 0.20 (Random Forest: 2)</p>
+    </div>
+    <div class="card col reason" style="flex:1">
+      <svg width="100%" height="118" viewBox="0 0 300 118" aria-hidden="true">
+        <line x1="40" y1="106" x2="270" y2="106" stroke="#c2c7cc" stroke-width="1"/>
+        <line x1="40" y1="8" x2="40" y2="106" stroke="#c2c7cc" stroke-width="1"/>
+        <g fill="#9aa5b1">
+          <circle cx="62" cy="24" r="5"/><circle cx="80" cy="44" r="5"/><circle cx="60" cy="62" r="5"/><circle cx="96" cy="80" r="5"/><circle cx="70" cy="94" r="5"/>
+          <circle cx="132" cy="90" r="5"/><circle cx="176" cy="84" r="5"/><circle cx="214" cy="94" r="5"/><circle cx="248" cy="80" r="5"/><circle cx="120" cy="70" r="5"/>
+        </g>
+        <g fill="#00909f"><circle cx="172" cy="22" r="5"/><circle cx="204" cy="36" r="5"/><circle cx="236" cy="22" r="5"/><circle cx="186" cy="52" r="5"/><circle cx="246" cy="50" r="5"/></g>
+        <line x1="96" y1="8" x2="258" y2="92" stroke="#9aa5b1" stroke-width="2"/>
+        <path d="M152 8 V66 H258" fill="none" stroke="#15202b" stroke-width="2"/>
+        <text x="263" y="70" font-family="IBM Plex Sans" font-size="12" fill="#15202b">tree</text>
+        <text x="263" y="98" font-family="IBM Plex Sans" font-size="12" fill="#66727d">LDA</text>
+      </svg>
+      <h3 style="margin-top:14px">Only straight-line boundaries</h3>
+      <p>LDA separates classes with straight lines, so it depends on us engineering features that make them separable. Trees combine thresholds instead (“x high <i>and</i> y high”).</p>
+      <p class="evidence"><b>→ LDA hover recall: 0 % with our first 8 features</b>, 98 % after feature engineering</p>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>5</span></div>
+</section>
+
+<!-- ======================= 6 · Random Forest ======================= -->
+<section class="slide">
+  <p class="kicker">05 · Random Forest</p>
+  <h2 class="title">Random Forest: +15 points on the same features</h2>
+  <div class="content row" style="gap:44px">
+    <div class="col" style="width:700px">
+      <div class="legend"><span><i class="key" style="background:var(--lda)"></i>LDA</span><span><i class="key" style="background:var(--rf)"></i>Random Forest</span><span style="font-weight:400; color:var(--ink-3)">Maneuver-Recall per class, validation</span></div>
+      <div class="hchart" style="--max:1; --nt:4; --labw:200px; --rowh:50px">
+        <div class="hrow"><div class="hlab">autorotation<small>10 → 16 of 16</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.625" title="LDA 0.625 (10/16)"></div><span class="hval top light" style="--v:.625">0.63</span>
+          <div class="hbar bot rf" style="--v:1" title="Random Forest 1.000 (16/16)"></div><span class="hval bot" style="--v:1">1.00</span></div></div>
+        <div class="hrow"><div class="hlab">climb<small>10 → 17 of 21</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.476" title="LDA 0.476 (10/21)"></div><span class="hval top light" style="--v:.476">0.48</span>
+          <div class="hbar bot rf" style="--v:.810" title="Random Forest 0.810 (17/21)"></div><span class="hval bot" style="--v:.810">0.81</span></div></div>
+        <div class="hrow"><div class="hlab">no maneuver<small>39 → 73 of 157</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.248" title="LDA 0.248 (39/157)"></div><span class="hval top light" style="--v:.248">0.25</span>
+          <div class="hbar bot rf" style="--v:.465" title="Random Forest 0.465 (73/157)"></div><span class="hval bot" style="--v:.465">0.46</span></div></div>
+        <div class="hrow"><div class="hlab">straight &amp; level<small>11 → 17 of 29</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.379" title="LDA 0.379 (11/29)"></div><span class="hval top light" style="--v:.379">0.38</span>
+          <div class="hbar bot rf" style="--v:.586" title="Random Forest 0.586 (17/29)"></div><span class="hval bot" style="--v:.586">0.59</span></div></div>
+        <div class="hrow"><div class="hlab">descent<small>14 → 13 of 21</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.667" title="LDA 0.667 (14/21)"></div><span class="hval top light" style="--v:.667">0.67</span>
+          <div class="hbar bot rf" style="--v:.619" title="Random Forest 0.619 (13/21)"></div><span class="hval bot" style="--v:.619">0.62</span></div></div>
+        <div class="hrow"><div class="hlab">hover<small>25 → 24 of 26</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.962" title="LDA 0.962 (25/26)"></div><span class="hval top light" style="--v:.962">0.96</span>
+          <div class="hbar bot rf" style="--v:.923" title="Random Forest 0.923 (24/26)"></div><span class="hval bot" style="--v:.923">0.92</span></div></div>
+        <div class="hrow"><div class="hlab">left turn<small>19 → 17 of 22</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.864" title="LDA 0.864 (19/22)"></div><span class="hval top light" style="--v:.864">0.86</span>
+          <div class="hbar bot rf" style="--v:.773" title="Random Forest 0.773 (17/22)"></div><span class="hval bot" style="--v:.773">0.77</span></div></div>
+        <div class="hrow"><div class="hlab">right turn<small>19 → 17 of 21</small></div><div class="hplot">
+          <div class="hbar top" style="--v:.905" title="LDA 0.905 (19/21)"></div><span class="hval top light" style="--v:.905">0.90</span>
+          <div class="hbar bot rf" style="--v:.810" title="Random Forest 0.810 (17/21)"></div><span class="hval bot" style="--v:.810">0.81</span></div></div>
+        <div class="haxis"><span style="--t:0">0</span><span style="--t:.25">0.25</span><span style="--t:.5">0.5</span><span style="--t:.75">0.75</span><span style="--t:1">1</span></div>
+      </div>
+    </div>
+    <div class="col" style="flex:1; gap:22px">
+      <div>
+        <p class="tag">Maneuver-Recall (validation)</p>
+        <div class="delta"><span class="from num">0.470</span><span class="arrow">→</span><span class="to num">0.620</span></div>
+      </div>
+      <div class="row" style="gap:28px">
+        <div><p class="tag">excl. no maneuver</p><div class="delta"><span class="from num" style="font-size:20px">0.692</span><span class="arrow" style="font-size:18px">→</span><span class="to num" style="font-size:28px">0.776</span></div></div>
+        <div><p class="tag">accuracy</p><div class="delta"><span class="from num" style="font-size:20px">0.735</span><span class="arrow" style="font-size:18px">→</span><span class="to num" style="font-size:28px">0.835</span></div></div>
+      </div>
+      <p style="font-size:16px; line-height:1.5">Big gains where classes overlap. LDA stays slightly ahead on turns, hover and descent, which a single sign or threshold already separates.</p>
+      <p class="caption" style="margin-top:auto">400 trees · max depth 15 · ≥ 2 samples per leaf · balanced class weights. Chosen on validation recall excl. no maneuver.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>6</span></div>
+</section>
+
+<!-- ======================= 7 · Test results ======================= -->
+<section class="slide">
+  <p class="kicker">06 · Test results</p>
+  <h2 class="title">Test flights: 0.662 Maneuver-Recall overall</h2>
+  <div class="content row" style="gap:56px">
+    <div class="col" style="width:440px">
+      <div class="hero-num num">0.662</div>
+      <p style="margin-top:14px; font-size:18px; line-height:1.4">Maneuver-Recall on the 6 test flights: 104 of 157 periods detected, evaluated once</p>
+      <div class="row" style="gap:30px; margin-top:32px">
+        <div class="stat"><b class="num">0.923</b><span>excl. no maneuver<br>(72 of 78)</span></div>
+        <div class="stat"><b class="num">0.861</b><span>precision<br>&nbsp;</span></div>
+        <div class="stat"><b class="num">0.841</b><span>accuracy<br>&nbsp;</span></div>
+      </div>
+      <p class="caption" style="margin-top:auto">The validation estimate was 0.620. With 6 test flights and ~10 maneuvers per class, the gap is within flight-to-flight variation, not an improvement.</p>
+    </div>
+    <div class="col" style="flex:1">
+      <p class="tag">Maneuver-Recall per class, test flights</p>
+      <div class="hchart" style="--max:1; --nt:4; --labw:170px; --rowh:46px">
+        <div class="hrow"><div class="hlab">hover<small>13 of 13</small></div><div class="hplot"><div class="hbar rf" style="--v:1"></div><span class="hval" style="--v:1">1.00</span></div></div>
+        <div class="hrow"><div class="hlab">descent<small>10 of 10</small></div><div class="hplot"><div class="hbar rf" style="--v:1"></div><span class="hval" style="--v:1">1.00</span></div></div>
+        <div class="hrow"><div class="hlab">left turn<small>11 of 11</small></div><div class="hplot"><div class="hbar rf" style="--v:1"></div><span class="hval" style="--v:1">1.00</span></div></div>
+        <div class="hrow"><div class="hlab">autorotation<small>9 of 9</small></div><div class="hplot"><div class="hbar rf" style="--v:1"></div><span class="hval" style="--v:1">1.00</span></div></div>
+        <div class="hrow"><div class="hlab">straight &amp; level<small>11 of 12</small></div><div class="hplot"><div class="hbar rf" style="--v:.917"></div><span class="hval" style="--v:.917">0.92</span></div></div>
+        <div class="hrow"><div class="hlab">right turn<small>10 of 11</small></div><div class="hplot"><div class="hbar rf" style="--v:.909"></div><span class="hval" style="--v:.909">0.91</span></div></div>
+        <div class="hrow"><div class="hlab">climb<small>8 of 12</small></div><div class="hplot"><div class="hbar rf" style="--v:.667"></div><span class="hval" style="--v:.667">0.67</span></div></div>
+        <div class="hrow"><div class="hlab"><b>no maneuver</b><small>32 of 79</small></div><div class="hplot"><div class="hbar warn" style="--v:.405"></div><span class="hval" style="--v:.405">0.41</span></div></div>
+        <div class="haxis"><span style="--t:0">0</span><span style="--t:.25">0.25</span><span style="--t:.5">0.5</span><span style="--t:.75">0.75</span><span style="--t:1">1</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>7</span></div>
+</section>
+
+<!-- ======================= 8 · Error analysis ======================= -->
+<section class="slide">
+  <p class="kicker">07 · Error analysis</p>
+  <h2 class="title">Most errors involve “no maneuver”</h2>
+  <div class="content row" style="gap:44px">
+    <div class="col" style="width:520px">
+      <div class="stat"><b class="num">95 %</b><span>of misclassified test windows involve “no maneuver” (670 of 705). Real maneuvers are confused with each other only 35 times.</span></div>
+      <p class="tag" style="margin-top:26px">Labelled “no maneuver”, predicted as … and they look like it</p>
+      <table class="evid">
+        <thead><tr><th>predicted</th><th>windows</th><th>these windows<br>(median)</th><th>real class<br>(median)</th></tr></thead>
+        <tbody>
+          <tr><td>straight &amp; level<small>ground speed</small></td><td>188</td><td class="hl">49.0 m/s</td><td>48.9 m/s</td></tr>
+          <tr><td>climb<small>vertical speed</small></td><td>109</td><td class="hl">+3.7 m/s</td><td>+3.4 m/s</td></tr>
+          <tr><td>descent<small>vertical speed</small></td><td>86</td><td class="hl">−3.6 m/s</td><td>−4.2 m/s</td></tr>
+          <tr><td>hover<small>ground speed</small></td><td>69</td><td class="hl">0.4 m/s</td><td>0.3 m/s</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="figure">
+        <img src="assets/flight_height.png" alt="Training flight height profile with unlabelled climbs and descents outlined">
+        <div class="mark" style="left:22.4%; width:4.9%; top:6%; height:79%"></div>
+        <div class="mark" style="left:38.6%; width:6.6%; top:6%; height:79%"></div>
+        <div class="mark" style="left:53.3%; width:13.6%; top:6%; height:79%"></div>
+      </div>
+      <p style="margin-top:14px; font-size:17px; line-height:1.45">Outlined: the helicopter clearly climbs or descends, but nobody labelled it, so it counts as <b>no&nbsp;maneuver</b>. Predicting “climb” there is physically right, yet scored as an error.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>8</span></div>
+</section>
+
+<!-- ======================= 9 · Conclusion ======================= -->
+<section class="slide dark">
+  <p class="kicker">08 · Conclusion</p>
+  <h2 class="title">Trees beat LDA; “no maneuver” is what's left</h2>
+  <div class="content row" style="gap:64px">
+    <div class="col" style="width:540px">
+      <table class="results">
+        <thead><tr><th></th><th class="r">Maneuver-<br>Recall</th><th class="r">excl. no<br>maneuver</th></tr></thead>
+        <tbody>
+          <tr><td>LDA, best (validation)</td><td class="r">0.470</td><td class="r">0.692</td></tr>
+          <tr><td>Random Forest (validation)</td><td class="r">0.620</td><td class="r">0.776</td></tr>
+          <tr class="best"><td>Random Forest (test)</td><td class="r">0.662</td><td class="r">0.923</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:18px; font-size:15px; line-height:1.5; color:var(--night-ink-2)">Validation: 5 folds over the 13 training flights (train on 10–11, validate on 2–3). Test: the 6 reserved flights, evaluated once with the final model.</p>
+      <div style="margin-top:auto; display:flex; gap:40px">
+        <div><b style="display:block; font:600 52px/1 var(--sans); letter-spacing:-.02em">72 / 78</b><span style="display:block; margin-top:8px; font-size:15px; color:var(--night-ink-2)">maneuvers detected on test</span></div>
+        <div><b style="display:block; font:600 52px/1 var(--sans); letter-spacing:-.02em">+0.15</b><span style="display:block; margin-top:8px; font-size:15px; color:var(--night-ink-2)">Maneuver-Recall vs. LDA (validation)</span></div>
+      </div>
+    </div>
+    <div class="col" style="flex:1; gap:28px">
+      <div>
+        <p class="tag" style="color:var(--rf-night)">Takeaways</p>
+        <ul style="margin:0; padding-left:20px; font-size:18px; line-height:1.45; color:#fff">
+          <li style="margin-bottom:10px">LDA's one-Gaussian, shared-covariance model capped recall at ≈ 0.47, whatever features we added</li>
+          <li style="margin-bottom:10px">A Random Forest on the same features found 72 of 78 maneuvers on unseen flights</li>
+          <li>Remaining errors sit in “no maneuver”, often unlabelled flying that the model reads correctly</li>
+        </ul>
+      </div>
+      <div>
+        <p class="tag" style="color:var(--rf-night)">Next steps</p>
+        <ul style="margin:0; padding-left:20px; font-size:18px; line-height:1.45; color:var(--night-ink-2)">
+          <li style="margin-bottom:8px">Smooth predictions over neighbouring windows</li>
+          <li>Split “no maneuver” into ground, transition and unlabelled flight</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>9</span></div>
+</section>
+
+<!-- ======================= 10 · Backup: test confusion matrix ======================= -->
+<section class="slide">
+  <p class="kicker">Backup</p>
+  <h2 class="title">Test confusion matrix, Random Forest (windows)</h2>
+  <div class="content row" style="gap:40px">
+    <div id="cm-test"></div>
+    <div class="col" style="flex:1; gap:18px; padding-top:64px">
+      <p style="font-size:16px; line-height:1.5; color:var(--ink-2)">Rows: true class. Columns: predicted. Shading = share of the row.</p>
+      <p style="font-size:16px; line-height:1.5; color:var(--ink-2)">Errors sit almost entirely in the first row and first column: at the borders between maneuvers and “no maneuver”.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>10</span></div>
+</section>
+
+<!-- ======================= 11 · Backup: CV confusion matrices ======================= -->
+<section class="slide">
+  <p class="kicker">Backup</p>
+  <h2 class="title">Validation confusion matrices (windows)</h2>
+  <div class="content row" style="gap:36px">
+    <div><p class="tag">LDA</p><div id="cm-lda"></div></div>
+    <div><p class="tag">Random Forest</p><div id="cm-rf"></div></div>
+  </div>
+  <div class="footer"><span>Maneuver Detection · Loft Dynamics</span><span>11</span></div>
+</section>
+
+</main>
+<script>
+  // Confusion matrices (rows = true class, columns = predicted), from slide_numbers.md
+  const LABELS = ["no maneuver", "hover", "climb", "descent", "straight & level", "right turn", "left turn", "autorotation"];
+  const SHORT = ["none", "hover", "climb", "desc.", "S&L", "right", "left", "auto"];
+  const CM_TEST_RF = [
+    [1606, 69, 109, 86, 188, 48, 49, 6],
+    [13, 359, 0, 0, 0, 0, 0, 0],
+    [58, 0, 337, 0, 13, 0, 0, 0],
+    [3, 0, 0, 341, 0, 0, 0, 4],
+    [11, 18, 0, 0, 300, 0, 0, 0],
+    [15, 0, 0, 0, 0, 310, 0, 0],
+    [9, 0, 0, 0, 0, 0, 273, 0],
+    [6, 0, 0, 0, 0, 0, 0, 200],
+  ];
+  const CM_CV_LDA = [
+    [3231, 498, 274, 183, 314, 166, 204, 28],
+    [10, 670, 0, 0, 0, 0, 0, 0],
+    [154, 0, 554, 0, 5, 0, 0, 0],
+    [55, 0, 0, 578, 88, 0, 0, 14],
+    [211, 0, 0, 12, 453, 0, 0, 0],
+    [35, 0, 0, 0, 0, 464, 0, 0],
+    [29, 0, 0, 1, 31, 0, 389, 0],
+    [2, 0, 0, 68, 1, 0, 1, 274],
+  ];
+  const CM_CV_RF = [
+    [3925, 122, 153, 143, 377, 74, 78, 26],
+    [38, 642, 0, 0, 0, 0, 0, 0],
+    [82, 0, 625, 0, 6, 0, 0, 0],
+    [68, 0, 0, 628, 23, 0, 0, 16],
+    [163, 0, 0, 5, 508, 0, 0, 0],
+    [49, 0, 0, 0, 0, 450, 0, 0],
+    [44, 0, 0, 0, 13, 0, 393, 0],
+    [6, 0, 0, 2, 0, 0, 0, 338],
+  ];
+
+  function renderConfusionMatrix(id, matrix, { cell, height, font, columns, rows }) {
+    let html = `<table class="cm"><thead><tr><th></th>${columns.map(l => `<th style="width:${cell}px">${l}</th>`).join("")}</tr></thead><tbody>`;
+    matrix.forEach((row, i) => {
+      const total = row.reduce((a, b) => a + b, 0);
+      html += `<tr><th class="rowh">${rows[i]}</th>`;
+      row.forEach((n, j) => {
+        const share = n / total;
+        const bg = n === 0 ? "#f2f4f6" : `color-mix(in oklab, #00909f ${Math.round(8 + share * 92)}%, #ffffff)`;
+        const fg = share > 0.45 ? "#ffffff" : (n === 0 ? "#aab3bc" : "#15202b");
+        html += `<td style="width:${cell}px; height:${height}px; font-size:${font}px; background:${bg}; color:${fg}" title="${LABELS[i]} → ${LABELS[j]}: ${n} windows (${(share * 100).toFixed(1)} %)">${n}</td>`;
+      });
+      html += "</tr>";
+    });
+    document.getElementById(id).innerHTML = html + "</tbody></table>";
+  }
+  renderConfusionMatrix("cm-test", CM_TEST_RF, { cell: 86, height: 50, font: 16, columns: ["no man.", "hover", "climb", "descent", "str. & level", "right turn", "left turn", "autorot."], rows: LABELS });
+  renderConfusionMatrix("cm-lda", CM_CV_LDA, { cell: 46, height: 44, font: 13, columns: SHORT, rows: LABELS });
+  renderConfusionMatrix("cm-rf", CM_CV_RF, { cell: 46, height: 44, font: 13, columns: SHORT, rows: LABELS });
+
+  // Data split diagram: 5 folds over 13 training flights (validation sizes 3, 3, 2, 3, 2 as in
+  // StratifiedGroupKFold(5, shuffle=True, random_state=42)), plus 6 test flights used once.
+  (function renderFolds() {
+    const validation = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9, 10], [11, 12]];
+    let html = "";
+    validation.forEach((val, row) => {
+      html += `<span class="fl" style="grid-row:${row + 1}; grid-column:1">fold ${row + 1}</span>`;
+      for (let flight = 0; flight < 13; flight++) {
+        html += `<i class="${val.includes(flight) ? "v" : ""}" style="grid-row:${row + 1}; grid-column:${flight + 2}"></i>`;
+      }
+    });
+    for (let flight = 0; flight < 6; flight++) {
+      html += `<i class="t" style="grid-column:${flight + 16}"></i>`;
+    }
+    document.getElementById("folds").innerHTML = html;
+  })();
+
+  // Scale slides to the browser width (screen only; print always uses 1280 × 720)
+  function fitSlides() {
+    const zoom = Math.min(1, (window.innerWidth - 32) / 1280);
+    document.documentElement.style.setProperty("--zoom", zoom);
+  }
+  window.addEventListener("resize", fitSlides);
+  fitSlides();
+</script>
+</body>
+</html>
